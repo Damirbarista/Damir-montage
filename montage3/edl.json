@@ -1,5 +1,5 @@
 {
- "_comment": "voice: speech pieces in output order. src A = voiceover audio, V = camera sound of the video (sync, picture shows the same moment). gap = silence before the piece (s). shots: picture over the A pieces: [A source second where the shot starts, video source second, push-in zoom]; a shot lasts until the next one starts. No colour grading: the picture is the original.",
+ "_comment": "voice: speech pieces in output order. src A = voiceover audio, V = camera sound of the video (sync, picture shows the same moment). gap = silence before the piece (s). shots: picture over the A pieces: [A source second where the shot starts, video source second, push-in zoom]; a shot lasts until the next one starts. No colour grading: the picture is the original (HDR source only converted to SDR BT.709).",
  "voice": [
   {"src": "V", "a": 4.80, "b": 7.45, "gap": 0.0, "text": "Вот это молоко мне принесло второе место."},
   {"src": "A", "a": 0.00, "b": 24.25, "gap": 0.12, "text": "Всем привет! Меня зовут Дамир, я бариста из Алматы и профессионально занимаюсь латте-артом. В октябре этого года я выступал в Москве на чемпионате по латте-арт. Его организовала Vega Natura, компания, которая производит альтернативное молоко. Все рисунки мы делали на их молоке, и я занял второе место. Честно, сначала было непривычно."},

@@ -18,6 +18,10 @@ from build2 import (W, H, FPS, SR, CREAM, text_img, ease, draw_progress, whoosh,
 
 FONTS = os.path.join(HERE, "..", "montage", "fonts")
 HIW, HIH = 1620, 2880                                 # hi-res proxy for the talking-head (sync) parts
+# the iPhone source is HDR (HLG / Dolby Vision, BT.2020): convert it to normal SDR BT.709 so it looks as on the
+# phone. This is only the standard HDR->SDR conversion, not a grade (no contrast / saturation / tint changes).
+HDR2SDR = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,"
+           "zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
 PLAN = json.load(open(os.path.join(HERE, "edl.json"), encoding="utf-8"))
 WORDS = json.load(open(os.path.join(HERE, "words.json"), encoding="utf-8"))
 VOICE = PLAN["voice"]
@@ -250,7 +254,7 @@ def main():
     os.makedirs(work, exist_ok=True)
     lo = os.path.join(work, "V_proxy.mkv")
     if not os.path.exists(lo):
-        run(["-i", v_src, "-vf", f"fps={FPS},scale={W}:{H}:flags=lanczos", "-c:v", "libx264", "-crf", "14",
+        run(["-i", v_src, "-vf", f"fps={FPS},{HDR2SDR},scale={W}:{H}:flags=lanczos", "-c:v", "libx264", "-crf", "14",
              "-preset", "fast", "-c:a", "pcm_s16le", "-ar", str(SR), "-ac", "1", lo])
     hi = {}
     for name, s, e in (("hook", VOICE[HOOK]["a"] - 0.5, VOICE[HOOK]["a"] + O_A + 0.5),
@@ -258,7 +262,7 @@ def main():
         path = os.path.join(work, f"hi_{name}.mkv")
         if not os.path.exists(path):
             run(["-ss", f"{s:.3f}", "-t", f"{e - s:.3f}", "-i", v_src, "-an",
-                 "-vf", f"fps={FPS},scale={HIW}:{HIH}:flags=lanczos", "-c:v", "libx264", "-crf", "13",
+                 "-vf", f"fps={FPS},{HDR2SDR},scale={HIW}:{HIH}:flags=lanczos", "-c:v", "libx264", "-crf", "13",
                  "-preset", "fast", path])
         hi[name] = (path, s)
 
