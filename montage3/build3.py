@@ -6,7 +6,7 @@ Plan lives in edl.json (voice pieces + shots), word timings in words.json.
 No colour grading: the picture is the source as shot, only cropped/zoomed to 1080x1920.
 Graphics, music and SFX reuse the montage 2 code (reference №2 style).
 """
-import json, os, subprocess, sys, wave
+import json, os, shutil, subprocess, sys, wave
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -199,13 +199,38 @@ def run(cmd):
     subprocess.run(["ffmpeg", "-v", "error", "-y"] + cmd, check=True)
 
 
+def neural_clean(src, dst, ss=None, t=None):
+    """speech enhancement with DeepFilterNet 3 (removes noise and most of the room echo, keeps the voice).
+    Uses the standalone `deep-filter` binary (github.com/Rikorose/DeepFilterNet releases), path in $DEEP_FILTER
+    or on PATH; without it falls back to ffmpeg's afftdn."""
+    raw = dst + ".in.wav"
+    cut = (["-ss", f"{ss:.3f}", "-t", f"{t:.3f}"] if ss is not None else [])
+    run(cut + ["-i", src, "-vn", "-ar", "48000", "-ac", "1", raw])
+    exe = os.environ.get("DEEP_FILTER") or shutil.which("deep-filter")
+    if exe:
+        od = dst + ".df"
+        subprocess.run([exe, "-D", "--pf", "-o", od, raw], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os.replace(os.path.join(od, os.path.basename(raw)), dst)
+        os.rmdir(od)
+    else:
+        print("deep-filter not found: falling back to afftdn", file=sys.stderr)
+        run(["-i", raw, "-af", "afftdn=nf=-30", dst])
+    os.remove(raw)
+
+
+AMBIENCE = False      # room tone of the championship under its B-roll: off, only clean voice + music + SFX
+
+VOICE_POLISH = ("highpass=f=80,equalizer=f=250:t=q:w=1.0:g=-1.5,equalizer=f=3500:t=q:w=1.2:g=1.5,"
+                "acompressor=threshold=-20dB:ratio=3:attack=6:release=120,loudnorm=I=-15:TP=-1.5:LRA=7")
+
+
 def build_audio(a_src, v_src, work, block_starts):
-    # voiceover: cleaned once as a whole so its level is even
+    # voiceover: neural clean as a whole, then the same polish so its level is even
+    a_df = os.path.join(work, "A_df.wav")
+    neural_clean(a_src, a_df)
     a_clean = os.path.join(work, "A_clean.wav")
-    run(["-i", a_src, "-af", "highpass=f=75,afftdn=nf=-35,equalizer=f=3500:t=q:w=1.2:g=1.5,"
-         "acompressor=threshold=-20dB:ratio=3:attack=6:release=120,loudnorm=I=-15:TP=-1.5:LRA=7",
-         "-ar", str(SR), "-ac", "1", a_clean])
-    # camera sound of the sync pieces: noisier, so stronger denoise, then the same loudness
+    run(["-i", a_df, "-af", VOICE_POLISH, "-ar", str(SR), "-ac", "1", a_clean])
     ins, fa, k = [], [], 0
     for i, (p, o) in enumerate(zip(VOICE, OUT0)):
         d = p["b"] - p["a"]
@@ -213,11 +238,11 @@ def build_audio(a_src, v_src, work, block_starts):
             ins += ["-ss", f"{p['a']:.3f}", "-t", f"{d:.3f}", "-i", a_clean]
             chain = ""
         else:
-            ins += ["-ss", f"{p['a'] - 0.5:.3f}", "-t", f"{d + 1.0:.3f}", "-i", v_src]
-            chain = ("highpass=f=110,afftdn=nf=-22:tn=1,equalizer=f=3000:t=q:w=1.2:g=2,"
-                     "acompressor=threshold=-22dB:ratio=3:attack=6:release=120,"
-                     "loudnorm=I=-15:TP=-1.5:LRA=7,"
-                     f"aresample={SR},atrim=0.5:{0.5 + d:.3f},")
+            # camera sound of the sync pieces: neural clean of the piece (+0.5 s margins), same polish
+            v_df = os.path.join(work, f"V_df_{i}.wav")
+            neural_clean(v_src, v_df, p["a"] - 0.5, d + 1.0)
+            ins += ["-i", v_df]
+            chain = VOICE_POLISH + f",aresample={SR},atrim=0.5:{0.5 + d:.3f},"
         fa.append(f"[{k}:a]{chain}asetpts=PTS-STARTPTS,aformat=sample_rates={SR}:channel_layouts=mono,"
                   f"afade=t=in:d=0.015,afade=t=out:st={d - 0.02:.3f}:d=0.02,"
                   f"adelay={int(o * 1000)}|{int(o * 1000)}[v{i}]")
@@ -225,7 +250,7 @@ def build_audio(a_src, v_src, work, block_starts):
     # quiet room tone of the championship under its B-roll (crowd, machines)
     amb = []
     for (s, e, prox, vs, *_r) in CLIPS:
-        if prox == "lo" and vs >= 102.8:
+        if AMBIENCE and prox == "lo" and vs >= 102.8:
             ins += ["-ss", f"{vs:.3f}", "-t", f"{e - s:.3f}", "-i", v_src]
             fa.append(f"[{k}:a]asetpts=PTS-STARTPTS,aresample={SR},aformat=channel_layouts=mono,"
                       f"highpass=f=150,lowpass=f=6000,"
@@ -239,8 +264,9 @@ def build_audio(a_src, v_src, work, block_starts):
     nv = len(VOICE)
     graph = ";".join(fa) + ";"
     graph += "".join(f"[v{i}]" for i in range(nv)) + f"amix=inputs={nv}:normalize=0[voice];"
-    graph += "".join(amb) + f"amix=inputs={len(amb)}:normalize=0[amb];"
-    graph += (f"[voice][amb][{k}:a]amix=inputs=3:duration=longest:normalize=0,"
+    if amb:
+        graph += "".join(amb) + f"amix=inputs={len(amb)}:normalize=0[amb];"
+    graph += (f"[voice]{'[amb]' if amb else ''}[{k}:a]amix=inputs={3 if amb else 2}:duration=longest:normalize=0,"
               f"atrim=0:{DUR:.3f},alimiter=limit=0.95[aout]")
     mixwav = os.path.join(work, "mix3.wav")
     run(ins + ["-filter_complex", graph, "-map", "[aout]", "-ar", str(SR), "-ac", "2", mixwav])
