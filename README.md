@@ -12,3 +12,11 @@
 - `montage2/edl.json` — какие куски речи оставлены + текст субтитров (правится здесь)
 - `montage2/build2.py` — сборка: `python3 montage2/build2.py A.mov B.mp4 WORKDIR out.mp4`
   (в WORKDIR должен лежать `A_chunks.json` из `montage2/`)
+
+## Монтаж 3 (закадровый голос + один исходник)
+- `output/Damir_montage_3_VegaNatura.mp4` — 1080x1920, 30 fps, 63 с, без цветокоррекции (исходный цвет)
+- Хук и финальная фраза — живой звук из видео; остальное — закадровый голос, паузы ужаты
+- `montage3/edl.json` — куски речи + какие кадры стоят под какими словами (правится здесь)
+- `montage3/words.json` — тайминги слов (whisper)
+- `montage3/build3.py` — сборка: `python3 montage3/build3.py audio.m4a video.mp4 WORKDIR out.mp4`
+  (стиль, музыка и SFX — из `montage2/build2.py`, референс №2)
