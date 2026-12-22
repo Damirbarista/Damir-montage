@@ -61,6 +61,7 @@ def captions():
         out.append((c, c[0][1], end))
     return out
 
+SHADOW = [(5, 11, .85), (3, 3, .6)]        # (сдвиг, размытие, сила)
 def cap_img(ws, active):
     sp, maxw = FONT.getlength(" "), 860
     lines, cur, cw = [], [], 0
@@ -72,18 +73,20 @@ def cap_img(ws, active):
     lines.append((cur, cw))
     lh, px, py = 90, 34, 20
     bw = int(max(w for _, w in lines)) + 2 * px; bh = lh * len(lines) + 2 * py
-    im = Image.new("RGBA", (bw + 40, bh + 40), (0, 0, 0, 0))
-    sh = Image.new("L", im.size, 0)
-    ImageDraw.Draw(sh).rounded_rectangle((20, 26, 20 + bw, 26 + bh), 34, fill=90)
-    im.putalpha(sh.filter(ImageFilter.GaussianBlur(8)))
-    d = ImageDraw.Draw(im)
-    d.rounded_rectangle((20, 20, 20 + bw, 20 + bh), 34, fill=(38, 25, 19, 236))
+    # без подложки: только мягкая тень под буквами
+    size = (bw + 40, bh + 40); txt = Image.new("RGBA", size, (255, 255, 255, 0)); d = ImageDraw.Draw(txt)
     for li, (ln, lw) in enumerate(lines):
         x = 20 + (bw - lw) / 2
         for i, t, l in ln:
             d.text((x, 20 + py + li * lh + lh / 2), t, font=FONT, anchor="lm",
-                   fill=(255, 196, 77) if i == active else (255, 250, 242))
+                   fill=(255, 190, 50) if i == active else (255, 255, 255))
             x += l + sp
+    A = txt.getchannel("A"); im = Image.new("RGBA", size, (0, 0, 0, 0))
+    for dy, r, k in SHADOW:
+        m = Image.new("L", size, 0); m.paste(A, (0, dy))
+        l = Image.new("RGBA", size, (30, 18, 12, 0)); l.putalpha(m.filter(ImageFilter.GaussianBlur(r)).point(lambda v, k=k: min(255, int(v * k))))
+        im.alpha_composite(l)
+    im.alpha_composite(txt)
     return im
 
 def paste(fr, im, cx, cy):
