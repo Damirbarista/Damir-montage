@@ -10,6 +10,8 @@ W, H, FPS, SR, NP = 1080, 1920, 30, 48000, 4
 # EDL=edl_vo.json — версия с озвучкой (align_vo.py), по умолчанию — с живым голосом
 E = json.load(open(os.path.join(HERE, os.environ.get("EDL", "edl.json")), encoding="utf-8"))
 VO = "words" in E
+WORDS = os.path.join(HERE, os.path.dirname(os.environ.get("EDL", "")), "words.txt")
+KID = any(k[4] for k in E["keep"])          # есть ли ребёнок в кадре
 K, SPD = [k[:5] for k in E["keep"]], E.get("speed", 1.0)
 SP = [k[6] if VO else SPD for k in E["keep"]]
 OUT0, _t = [], 0.0
@@ -24,7 +26,7 @@ NF = int(DUR * FPS)
 FONT = ImageFont.truetype(os.path.join(HERE, "..", "montage", "fonts", "Montserrat-Bold.ttf"), 72)
 def captions():
     raw = [(m[0], float(m[1]), float(m[2])) for m in
-           re.findall(r"(\S+)<([\d.]+)-([\d.]+)>", open(os.path.join(HERE, "words.txt"), encoding="utf-8").read())]
+           re.findall(r"(\S+)<([\d.]+)-([\d.]+)>", open(WORDS, encoding="utf-8").read())]
     words = []
     for (a, b, txt, *_), o in zip([] if VO else K, OUT0):
         toks = txt.split()
@@ -200,7 +202,7 @@ def grade_lut():
 def render(work, part):
     cv2.setNumThreads(1)
     F = load_faces(work)
-    T = {int(k): v for i in (0, 1) for k, v in json.load(open(os.path.join(work, f"track{i}.json"))).items()}
+    T = {int(k): v for i in ((0, 1) if KID else ()) for k, v in json.load(open(os.path.join(work, f"track{i}.json"))).items()}
     caps = captions(); lut = grade_lut(); prox = os.path.join(work, "a1080.mkv")
     bears = {(m, b): bear(m, b) for m in ("grumpy", "happy") for b in (0, 1)}
     a, b = NF * part // NP, NF * (part + 1) // NP
@@ -220,7 +222,7 @@ def render(work, part):
             med = [max(F[f], key=lambda x: x[2]) for f in range(int(s0 * 30), int(s1 * 30)) if F.get(f)]
             fx = np.median([m[0] + m[2] / 2 for m in med]); fy = np.median([m[1] + m[3] / 2 for m in med])
         fr = rd.get(sf).copy()
-        if sf > 44 * 30:
+        if KID and sf > 44 * 30:
             if mood != "happy":
                 dads = [x for x in F.get(sf, []) if not (x[1] + x[3] / 2 > 1200 and x[0] + x[2] / 2 < 480 and x[2] < 440)]
                 m, _ = child_mask(fr, max(dads, key=lambda x: x[2]) if dads else None)
@@ -245,7 +247,7 @@ def render(work, part):
         zz = z if mood else z + .018 * min(u, 1)
         if zz > 1.001:
             cw, ch = W / zz, H / zz
-            x0 = min(max(fx - cw / 2, 0), W - cw); y0 = min(max(fy - ch * .62, 0), H - ch)
+            x0 = min(max(fx - cw / 2, 0), W - cw); y0 = min(max(fy - ch * E.get("face_y", .62), 0), H - ch)
             fr = cv2.warpAffine(fr, np.float32([[zz, 0, -x0 * zz], [0, zz, -y0 * zz]]), (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
         for ci, (ws, cs, ce) in enumerate(caps):
             if cs <= t < ce:
@@ -256,7 +258,7 @@ def render(work, part):
                 if q < 1:
                     k = .86 + .14 * (1 - (1 - q) ** 3)
                     im = im.resize((int(im.width * k), int(im.height * k)), Image.BILINEAR)
-                paste(fr, im, W / 2, 262 + cache[(ci, act)].height / 2 - 20)
+                paste(fr, im, W / 2, E.get("cap_y", 262) + cache[(ci, act)].height / 2 - 20)
         if t > DUR - .35: fr = (fr * max(0, (DUR - t) / .35)).astype(np.uint8)
         enc.stdin.write(fr.tobytes())
     enc.stdin.close(); sys.exit(enc.wait())
@@ -298,7 +300,7 @@ if __name__ == "__main__":
     if "--info" in sys.argv: sys.exit()
     ps = [subprocess.Popen([sys.executable, __file__, src, work, out, "--audio"])] if "--audio" not in sys.argv else None
     if ps is None: audio(src, work); sys.exit()
-    tr = [subprocess.Popen([sys.executable, __file__, src, work, out, '--track', str(i)]) for i in (0, 1)]
+    tr = [subprocess.Popen([sys.executable, __file__, src, work, out, '--track', str(i)]) for i in ((0, 1) if KID else ())]
     assert not any([p.wait() for p in tr])
     ps += [subprocess.Popen([sys.executable, __file__, src, work, out, "--part", str(i)]) for i in range(NP)]
     assert not any([p.wait() for p in ps])

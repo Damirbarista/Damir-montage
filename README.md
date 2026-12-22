@@ -18,3 +18,7 @@
 - `montage3/edl.json` — оставленные куски речи, текст субтитров, зум, маска, скорость (правится здесь)
 - `montage3/build3.py` — сборка: `python3 montage3/build3.py A.mov WORKDIR out.mp4`
   (в WORKDIR: `a1080.mkv` — прокси 1080x1920@30, и `faces0..3.json` от `montage3/faces.py` с моделью YuNet)
+
+## Монтаж 4 (Stories, перезапись «казахский или русский?»)
+- `output/Damir_montage_4_Stories.mp4` — 1080x1920, 30 fps, 55,6 с
+- `montage4/edl.json` — куски речи и текст субтитров; сборка: `EDL=../montage4/edl.json python3 montage3/build3.py A.mov WORKDIR out.mp4`
