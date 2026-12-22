@@ -7,12 +7,16 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "montage2"))
 W, H, FPS, SR, NP = 1080, 1920, 30, 48000, 4
-E = json.load(open(os.path.join(HERE, "edl.json"), encoding="utf-8"))
-K, SPD = E["keep"], E["speed"]
+# EDL=edl_vo.json — версия с озвучкой (align_vo.py), по умолчанию — с живым голосом
+E = json.load(open(os.path.join(HERE, os.environ.get("EDL", "edl.json")), encoding="utf-8"))
+VO = "words" in E
+K, SPD = [k[:5] for k in E["keep"]], E.get("speed", 1.0)
+SP = [k[6] if VO else SPD for k in E["keep"]]
 OUT0, _t = [], 0.0
 for k in K:
     OUT0.append(_t); _t += (k[1] - k[0]) / SPD
 VOICE = _t
+if VO: OUT0, VOICE = [k[5] for k in E["keep"]], E["voice"]
 DUR = VOICE + E["hold"]
 NF = int(DUR * FPS)
 
@@ -22,7 +26,7 @@ def captions():
     raw = [(m[0], float(m[1]), float(m[2])) for m in
            re.findall(r"(\S+)<([\d.]+)-([\d.]+)>", open(os.path.join(HERE, "words.txt"), encoding="utf-8").read())]
     words = []
-    for (a, b, txt, *_), o in zip(K, OUT0):
+    for (a, b, txt, *_), o in zip([] if VO else K, OUT0):
         toks = txt.split()
         src = []
         for w in sorted(raw, key=lambda w: w[1]):
@@ -37,10 +41,11 @@ def captions():
                 st.append(x); x += (b - a) * (len(t) + 2) / L
         st[0] = a
         words += [[t, o + (s - a) / SPD] for t, s in zip(toks, st)]
+    if VO: words = [list(w) for w in E["words"]]
     phr, cur, caps = [], [], []
     for w in words:
         cur.append(w)
-        if w[0][-1] in ".,?!:": phr.append(cur); cur = []
+        if w[0][-1] in ".,?!:—": phr.append(cur); cur = []
     if cur: phr.append(cur)
     # каждая фраза делится на ровные части <= 26 знаков, предлог не остаётся в конце
     for p in phr:
@@ -147,7 +152,7 @@ def child_mask(f, dad):
 def track(work, si):
     """центр/ширина лица ребёнка по кадрам сцен с мишкой (кадр исходника -> cx, cy, w)"""
     F, res = load_faces(work), {}
-    scenes = [(46.0, 51.1), (117.98, 120.05 + (E["hold"] + .3) * SPD)]
+    scenes = [(46.0, 51.2), (117.98, 121.6)]
     for a, b in [scenes[si]]:
         f0, f1 = int(a * 30), int(b * 30) + 2
         rd = Reader(os.path.join(work, "a1080.mkv"), f0)
@@ -208,7 +213,7 @@ def render(work, part):
         t = n / FPS
         i = max(j for j, o in enumerate(OUT0) if o <= t + 1e-6)
         s0, s1, _, z, mood = K[i]
-        sf = int(round((s0 + (t - OUT0[i]) * SPD) * 30))
+        sf = int(round((s0 + (t - OUT0[i]) * SP[i]) * 30))
         if i != seg:
             if rd: rd.close()
             rd = Reader(prox, sf); seg, hist = i, []
@@ -221,7 +226,7 @@ def render(work, part):
                 m, _ = child_mask(fr, max(dads, key=lambda x: x[2]) if dads else None)
             else: m = np.zeros((960, 540), np.uint8)
             if mood:
-                cx, cy, w = T[sf]; m[max(0, int((cy + .5 * w) / 2)):] = 0
+                cx, cy, w = T[min(sf, max(q for q in T if (q < 3000) == (sf < 3000)))]; m[max(0, int((cy + .5 * w) / 2)):] = 0
                 cv2.ellipse(m, (int(cx / 2), int((cy - .14 * w) / 2)), (int(w * .33), int(w * .4)), 0, 0, 360, 1, -1)
             hist = (hist + [m])[-3:]
             m = np.maximum.reduce(hist)
@@ -232,11 +237,11 @@ def render(work, part):
                 fr = (fr * (1 - al) + bl * al).astype(np.uint8)
         fr = cv2.LUT(fr, lut)
         if mood:
-            cx, cy, w = T[sf]
+            cx, cy, w = T[min(sf, max(q for q in T if (q < 3000) == (sf < 3000)))]
             sz = w * (1.92 if mood == 'grumpy' else 1.72); bob = math.sin(t * 5.2)
             im = bears[(mood, int((t % 1.9) < .13))].resize((int(sz * (1 + .012 * bob)), int(sz * (1.06 - .012 * bob))), Image.LANCZOS)
             paste(fr, im.rotate(2.5 * math.sin(t * 2.6), Image.BICUBIC), cx, cy - (.25 if mood == 'grumpy' else .18) * w)
-        u = (t - OUT0[i]) / max(.1, (s1 - s0) / SPD)
+        u = (t - OUT0[i]) / max(.1, (s1 - s0) / SP[i])
         zz = z if mood else z + .018 * min(u, 1)
         if zz > 1.001:
             cw, ch = W / zz, H / zz
@@ -259,17 +264,18 @@ def render(work, part):
 # ------------------------------------------------------------ звук
 def audio(src, work):
     import build2 as B2
-    raw = os.path.join(work, "a48.wav")
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-map", "0:a:0", "-ac", "1", "-ar", str(SR), raw], check=True)
-    w = wave.open(raw); x = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float64) / 32768
-    ps = []
-    for a, b, *_ in K:
-        s = x[int(a * SR):int(b * SR)].copy(); n = int(.014 * SR)
-        s[:n] *= np.linspace(0, 1, n); s[-n:] *= np.linspace(1, 0, n); ps.append(s)
-    def wr(p, v):
-        with wave.open(p, "wb") as f:
-            f.setnchannels(1); f.setsampwidth(2); f.setframerate(SR); f.writeframes((np.clip(v, -1, 1) * 32767).astype("<i2").tobytes())
-    wr(os.path.join(work, "v.wav"), np.concatenate(ps))
+    if not VO:
+        raw = os.path.join(work, "a48.wav")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-map", "0:a:0", "-ac", "1", "-ar", str(SR), raw], check=True)
+        w = wave.open(raw); x = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float64) / 32768
+        ps = []
+        for a, b, *_ in K:
+            s = x[int(a * SR):int(b * SR)].copy(); n = int(.014 * SR)
+            s[:n] *= np.linspace(0, 1, n); s[-n:] *= np.linspace(1, 0, n); ps.append(s)
+        def wr(p, v):
+            with wave.open(p, "wb") as f:
+                f.setnchannels(1); f.setsampwidth(2); f.setframerate(SR); f.writeframes((np.clip(v, -1, 1) * 32767).astype("<i2").tobytes())
+        wr(os.path.join(work, "v.wav"), np.concatenate(ps))
     n = int(DUR * SR); bed = B2.music(DUR)[:n] * 10 ** (-25 / 20)
     wh = B2.whoosh()
     for i, k in enumerate(K):                          # мягкий «вжух» только на появлении мишки
@@ -277,7 +283,9 @@ def audio(src, work):
             j = int((OUT0[i] - .3) * SR); m = min(len(wh), n - j); bed[j:j + m] += .16 * wh[:m]
     wr(os.path.join(work, "bed.wav"), bed)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(work, "v.wav"), "-i", os.path.join(work, "bed.wav"), "-filter_complex",
-        f"[0]atempo={SPD},highpass=f=80,afftdn=nr=10:nf=-42,equalizer=f=3200:t=q:w=1.2:g=2,acompressor=threshold=-22dB:ratio=3:attack=6:release=140,"
+        ("[0]highpass=f=70,acompressor=threshold=-20dB:ratio=2:attack=8:release=160," if VO else
+         f"[0]atempo={SPD},highpass=f=80,afftdn=nr=10:nf=-42,equalizer=f=3200:t=q:w=1.2:g=2,acompressor=threshold=-22dB:ratio=3:attack=6:release=140,") +
+        ""
         f"loudnorm=I=-15:TP=-1.5:LRA=7,aresample={SR},apad[v];[v][1]amix=2:duration=shortest:normalize=0,alimiter=limit=0.94,aformat=channel_layouts=stereo[o]",
         "-map", "[o]", "-ar", str(SR), os.path.join(work, "mix.wav")], check=True)
 
