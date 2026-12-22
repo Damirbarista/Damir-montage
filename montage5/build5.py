@@ -22,6 +22,8 @@ SHOTS = [
  (43.10, "19champ", (1.12, 1.0, 0, 0), "beams"), (44.98, "20speak", (1.0, 1.09, 18, 0), "beams"), (46.90, "21tools", (1.0, 1.12, 0, 0), "steam:.5,.3"),
  (48.45, "22what", (1.0, 1.08, 0, 0), "question"), (50.42, "T3", (1.10, 1.0, 0, 0), "talk"), (53.66, "23cup", (1.0, 1.10, 0, 0), "steam:.5,.55+hearts2"),
 ]
+CAPY = {"14latte": 1560, "11reach": 1560, "23cup": 1100}      # где субтитр закрыл бы главное
+B.SHADOW = [(4, 14, 1.0), (3, 7, 1.0), (2, 3, .95)]             # светлая футболка: тень плотнее
 GFX = lambda s: ImageFont.truetype(os.path.join(HERE, "..", "montage", "fonts", "Montserrat-Bold.ttf"), s)
 SM = lambda x: x * x * (3 - 2 * x)
 cl = lambda x: max(0.0, min(1.0, x))
@@ -76,7 +78,7 @@ def text_pop(s, size, col=(255, 236, 200), edge=(92, 44, 22)):
     for k in range(9, 0, -1): d.text((w / 2, h / 2 + k), s, font=f, anchor="mm", fill=edge, stroke_width=7, stroke_fill=edge)
     d.text((w / 2, h / 2), s, font=f, anchor="mm", fill=col, stroke_width=7, stroke_fill=edge); return im
 def bubble(s, left):
-    f = GFX(58); w = int(f.getlength(s)) + 110; im = Image.new("RGBA", (w + 20, 210), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    f = GFX(50); w = int(f.getlength(s)) + 110; im = Image.new("RGBA", (w + 20, 210), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
     x = 90 if left else w - 90; e = (40, 26, 20)
     d.polygon([(x - 26, 140), (x + 26, 140), (x + (44 if left else -44), 202)], fill=e); d.rounded_rectangle((6, 6, w, 150), 62, fill=(255, 250, 240), outline=e, width=7)
     d.polygon([(x - 17, 141), (x + 17, 141), (x + (36 if left else -36), 187)], fill=(255, 250, 240)); d.text((w / 2 + 3, 78), s, font=f, anchor="mm", fill=e); return im
@@ -130,9 +132,9 @@ def fx(fr, kind, t, d, si):
                 put(fr, h, x + 34 * math.sin(u * 7 + j), H * (.70 - .62 * u), (.35 + .5 * ((j * 37) % 10) / 10) * back(u * 6), cl((1 - u) * 4), 14 * math.sin(u * 6 + j))
         if k == "title":
             sz = 124 if len(arg) > 7 else 170; im = ICON.setdefault(arg, text_pop(arg, sz))
-            u = cl((t - .05) / .34); put(fr, im, W / 2, 330 - 260 * (1 - back(u)) + 5 * math.sin(t * 3), 1, cl(u * 3), 2.2 * math.sin(t * 2.2))
+            u = cl((t - .05) / .34); put(fr, im, W / 2, 285 - 260 * (1 - back(u)) + 5 * math.sin(t * 3), 1, cl(u * 3), 2.2 * math.sin(t * 2.2))
         if k == "bubbles":
-            for s, left, x, y, t0 in (("Қазақша?", True, .30, .155, .12), ("По-русски?", False, .68, .245, .72)):
+            for s, left, x, y, t0 in (("Қазақша?", True, .25, .125, .12), ("По-русски?", False, .775, .195, .72)):
                 put(fr, ICON.setdefault(s, bubble(s, left)), x * W, y * H + 7 * math.sin(t * 2.6 + t0 * 5), back((t - t0) / .3) if t > t0 else 0)
         if k == "question":
             q = ICON.setdefault("?", text_pop("?", 210, (255, 214, 92)))
@@ -172,7 +174,7 @@ def render(part, only=None, still=None):
             if c0 <= t < c1 and t < DUR - .25:
                 act = max(j for j, w in enumerate(ws) if t >= w[1] - 1e-6); kk = (c0, act)
                 if kk not in capc: capc[kk] = B.cap_img(ws, act)
-                e = cl((t - c0) / .12); im = capc[kk]; B.paste(fr, im if e >= 1 else im.resize((int(im.width * (.9 + .1 * e)), int(im.height * (.9 + .1 * e)))), W / 2, B.E["cap_y"] + im.height / 2)
+                e = cl((t - c0) / .12); im = capc[kk]; B.paste(fr, im if e >= 1 else im.resize((int(im.width * (.9 + .1 * e)), int(im.height * (.9 + .1 * e)))), W / 2, CAPY.get(key, B.E["cap_y"]) + im.height / 2)
         if t > DUR - .35: fr = (fr * cl((DUR - t) / .35)).astype("u1")
         if still is not None: cv2.imwrite(f"{WK}/st_{f:05d}.jpg", fr)
         else: ff.stdin.write(fr.tobytes())

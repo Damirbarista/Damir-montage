@@ -5,12 +5,9 @@ M="The same young man from the picture, same face, same short black hair, same s
 N=" No text, no letters, no logos."
 T="Keep everything identical, same drawing, same position, same background. Only change: "
 J=[ # имя, образец, промпт
-("T1o","T1",T+"his mouth is open wide while talking, showing upper teeth."),
-("T1h","T1",T+"his mouth is slightly open while talking."),
-("T1b","T1",T+"his eyes are closed, blinking."),
 ("T3","T1",M+"cream t-shirt and headphones around the neck, sits at a table talking into a studio podcast microphone, warm small room with coffee shelves and a lamp, medium close-up, mouth closed, friendly slight smile, looking at the viewer."),
 ("T2","T1",M+"cream t-shirt, medium shot, raises one index finger with a realization, eyebrows up, slight smile, mouth closed, bright coffee shop window behind."),
-("02phone","T1",M+"cream t-shirt, sits at a cafe table looking thoughtfully at the smartphone in his hand, hand on chin, large empty space above his head, evening cafe."),
+("02phone","T1",M+"cream t-shirt, sits at a cafe table looking thoughtfully at the smartphone in his hand, hand on chin, medium long shot, plain dark wall above him, evening cafe."),
 ("03steppe","T1",M+"cream t-shirt, films himself with a smartphone at arm's length, wide golden Kazakh steppe with a white yurt, a horse and snowy mountains behind, sunset."),
 ("04crowd","T1","A cheerful group of young Kazakh people and an elder in a traditional felt hat, sitting together and watching one smartphone, smiling, cozy living room with a felt carpet with ornament, warm light. The man from the picture is not here."),
 ("05airport","T1",M+"cream t-shirt and dark jacket, walks with a suitcase through a bright airport hall, big windows with an airplane behind, full body shot, determined smile."),
@@ -28,13 +25,10 @@ J=[ # имя, образец, промпт
 ("17study","T1",M+"cream t-shirt, studies at a desk at night, reading an open book under a warm desk lamp, steaming coffee cup, dark blue window with moon, side view."),
 ("18shop","T1","Wide view of a specialty coffee shop interior, two baristas in aprons work at an espresso machine, guests at tables, plants, big windows, morning sun rays. The man from the picture is not here."),
 ("19champ","T1","Wide shot of a barista championship: three baristas in black aprons at espresso machines on a stage, judges with clipboards in front, spotlights, big audience in the dark hall. The man from the picture is not here."),
-("20speak","T1",M+"cream t-shirt, black apron and a thin headset microphone, speaks to two judges across the bar on a championship stage, open hand gesture, spotlights, side view."),
-("21tools","T1","Top view of barista tools on a dark wooden table: portafilter with ground coffee, tamper, steel milk pitcher, digital scale, coffee beans, cup of espresso. No people."),
+("20speak","T1",M+"cream t-shirt, black apron and a thin headset microphone, stands behind the bar on a championship stage and speaks to an older grey-haired judge with glasses in a navy suit who holds a clipboard, open hand gesture, spotlights, side view."),
+("21tools","T1","Top view of a dark wooden table: two steel milk pitchers, a white cup of black espresso with golden crema on a saucer, a small pile of roasted coffee beans, a paper coffee bag without label, a folded cloth. Neat composition. No people."),
 ("22what","T1",M+"cream t-shirt, confused puzzled face, one eyebrow raised, hands spread in a shrug, plain warm orange background with a lot of empty space above his head, medium shot."),
 ("23cup","T1",M+"cream t-shirt and black apron, holds out a cup of cappuccino with a white heart latte art toward the viewer with both hands, warm happy smile, coffee shop behind, cup in the foreground."),
-("T3o","T3",T+"his mouth is open while talking, showing upper teeth."),
-("T2o","T2",T+"his mouth is open while talking, showing upper teeth."),
-("T3b","T3",T+"his eyes are closed, blinking."),
 ]
 if __name__=="__main__":
     only=sys.argv[1:];p=load()

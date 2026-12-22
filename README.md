@@ -22,3 +22,7 @@
 ## Монтаж 4 (Stories, перезапись «казахский или русский?»)
 - `output/Damir_montage_4_Stories.mp4` — 1080x1920, 30 fps, 55,6 с
 - `montage4/edl.json` — куски речи и текст субтитров; сборка: `EDL=../montage4/edl.json python3 montage3/build3.py A.mov WORKDIR out.mp4`
+
+## Монтаж 5 (аниме-ролик для Stories)
+- `output/Damir_montage_5_Anime_Stories.mp4` — 1080x1920, 30 fps, 57,4 с, голос из озвучки без обработки
+- `montage5/scenes.py`, `mouths.py` — описания сцен и положений рта (рисует FLUX.2-klein-4B через OpenVINO), `edl.json` — время слов, `build5.py` — движение, эффекты, субтитры
