@@ -25,7 +25,7 @@ NF = int(DUR * FPS)
 # ------------------------------------------------------------ субтитры
 FONT = ImageFont.truetype(os.path.join(HERE, "..", "montage", "fonts", "Montserrat-Bold.ttf"), 72)
 def captions():
-    raw = [(m[0], float(m[1]), float(m[2])) for m in
+    raw = [] if VO else [(m[0], float(m[1]), float(m[2])) for m in
            re.findall(r"(\S+)<([\d.]+)-([\d.]+)>", open(WORDS, encoding="utf-8").read())]
     words = []
     for (a, b, txt, *_), o in zip([] if VO else K, OUT0):
