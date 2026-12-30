@@ -12,3 +12,11 @@
 - `montage2/edl.json` — какие куски речи оставлены + текст субтитров (правится здесь)
 - `montage2/build2.py` — сборка: `python3 montage2/build2.py A.mov B.mp4 WORKDIR out.mp4`
   (в WORKDIR должен лежать `A_chunks.json` из `montage2/`)
+
+## Монтаж 3 (два года поражений → победы 2026)
+- `output/Damir_montage_3_no_music.mp4` — 1920x1080, 30 fps, 101 с, голос + эффекты, без музыки; `.srt` — субтитры
+- `montage3/edl.json` — нарезка речи, русские субтитры, врезки с чемпионатов (правится здесь)
+- `montage3/build3.py` — сборка; музыка переключается на «победил» (41,4 с):
+  `python3 montage3/build3.py IMG_6292.mov IMG_6293.mov BROLL.mp4 WORKDIR out.mp4 --music1 грустный.mp3 --music2 победный.mp3`
+  (нужны ffmpeg, numpy, pillow, opencv-python-headless; `--offset1/--offset2` — с какой секунды брать трек)
+- Цветокоррекции нет; шрифты Montserrat и Caveat (OFL)
