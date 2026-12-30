@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Burn animated subtitles into a video; nothing else is touched.
+"""Burn subtitles into the empty areas of each shot; nothing else is touched.
 
 usage: build3.py SRC.mp4 OUT.mp4            full render (audio stream is copied)
        build3.py SRC.mp4 OUTDIR --stills T [T ...]   PNG previews
@@ -11,82 +11,85 @@ import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FONTS = os.path.join(HERE, "../montage/fonts")
 W, H, FPS = 2560, 1440, 60
-Y0, Y1 = 1000, 1440                      # only this band can contain text
-BASE = {2: (1168, 1296), 1: (1262,)}     # baselines for two / one line phrases
-WHITE, ACCENT = (255, 255, 255), (255, 208, 84)
-FONT = {"S": ImageFont.truetype(f"{FONTS}/Montserrat-SemiBold.ttf", 74),
-        "L": ImageFont.truetype(f"{FONTS}/Montserrat-Bold.ttf", 124)}
-IN, OUT, LEAD, HOLD = 0.20, 0.07, 0.04, 0.35
-PAD = 70
+WHITE, GOLD = (255, 255, 255), (247, 200, 128)
+BOLD, SCRIPT, PITCH = 104, 158, (112, 158)   # sizes; line step for plain / handwritten lines
+IN, KEY_IN, OUT = 0.18, 0.28, 0.12
+PAD = 90
 
 
-def sprite(txt, kind, color):
-    f = FONT[kind]
-    size = (int(f.getlength(txt)) + 2 * PAD, f.size * 2 + 2 * PAD)
-    m = Image.new("L", size, 0)
-    ImageDraw.Draw(m).text((PAD, PAD + f.size), txt, font=f, fill=255, anchor="ls")
-    off = ImageChops.offset(m, 0, 4)
-    wide = off.filter(ImageFilter.GaussianBlur(20)).point(lambda v: min(255, int(v * 1.1)) * 150 // 255)
-    tight = off.filter(ImageFilter.GaussianBlur(5)).point(lambda v: v * 150 // 255)
-    sh = ImageChops.screen(wide, tight)
-
-    def layers(r):
-        g = m.filter(ImageFilter.GaussianBlur(r)) if r else m
-        t = Image.new("RGBA", size, color + (0,)); t.putalpha(g)
-        s = Image.new("RGBA", size, (8, 12, 24, 0)); s.putalpha(sh)
-        return s, t
-    return [layers(r) for r in (0, 3, 6, 10)]
+def runs(line):
+    """'a *b* c' -> [(text, is_key)]"""
+    return [(t.strip(), i % 2 == 1) for i, t in enumerate(line.split("*")) if t.strip()]
 
 
 def load():
-    ph = json.load(open(os.path.join(HERE, "subs.json"), encoding="utf-8"))
     out = []
-    for i, p in enumerate(ph):
-        words = []
-        for (kind, ws, *acc), y in zip(p["lines"], BASE[len(p["lines"])]):
-            f = FONT[kind]
-            x = (W - f.getlength(" ".join(w for w, _ in ws))) / 2
-            assert x > 120, ws
-            for w, t in ws:
-                words.append(dict(t=max(0, t - LEAD), x=round(x) - PAD, y=y - PAD - f.size - Y0,
-                                  img=sprite(w, kind, ACCENT if acc else WHITE)))
-                x += f.getlength(w + " ")
-        out.append(dict(words=words, end=p["end"] + HOLD))
-    for a, b in zip(out, out[1:]):       # clear the screen before the next phrase starts
-        a["end"] = min(a["end"], min(w["t"] for w in b["words"]))
+    for p in json.load(open(os.path.join(HERE, "subs.json"), encoding="utf-8"))["phrases"]:
+        k = p.get("scale", 1)
+        bold = ImageFont.truetype(f"{HERE}/../montage/fonts/Montserrat-Bold.ttf", round(BOLD * k))
+        script = ImageFont.truetype(f"{HERE}/fonts/BadScript-Regular.ttf", round(SCRIPT * k))
+        gap, y, items = round(30 * k), p["y"], []
+        for i, line in enumerate(p["lines"]):
+            rs = runs(line)
+            if i:
+                y += round(PITCH[any(key for _, key in rs)] * k)
+                y += round(26 * k) if any(key for _, key in runs(p["lines"][i - 1])) else 0
+            ws = [(script if key else bold).getlength(t) for t, key in rs]
+            x = p["x"] - (sum(ws) + gap * (len(ws) - 1) if p["align"] == "R" else 0)
+            for (t, key), w in zip(rs, ws):
+                items.append((t, key, x, y, w))
+                x += w + gap
+        x0 = max(0, int(min(i[2] for i in items)) - PAD) // 2 * 2
+        x1 = min(W, int(max(i[2] + i[4] for i in items)) + PAD) // 2 * 2
+        y0 = max(0, items[0][3] - 170 - PAD) // 2 * 2
+        y1 = min(H, items[-1][3] + 80 + PAD) // 2 * 2
+        size, masks = (x1 - x0, y1 - y0), {}
+        for key in (False, True):
+            m = Image.new("L", size, 0)
+            d = ImageDraw.Draw(m)
+            for t, kk, x, y, w in items:
+                if kk == key:                # thin handwriting gets a hairline stroke to stay readable on snow
+                    d.text((x - x0, y - y0), t, font=script if key else bold, fill=255, anchor="ls", stroke_width=int(key))
+            masks[key] = (m, shadow(m, key))
+        out.append(dict(t0=p["in"], t1=p["out"], key=p["key"], box=(x0, y0, x1, y1), masks=masks))
     return out
 
 
-def fade(im, k):
-    if k >= 1:
-        return im
-    im = im.copy(); im.putalpha(im.getchannel("A").point(lambda v: int(v * k))); return im
+def shadow(m, key):
+    off = ImageChops.offset(m, 0, 4)
+    gain = 2.2 if key else 1.2               # thin strokes lose more when blurred
+    wide = off.filter(ImageFilter.GaussianBlur(24)).point(lambda v: min(255, int(v * gain)) * 150 // 255)
+    tight = off.filter(ImageFilter.GaussianBlur(5)).point(lambda v: min(255, int(v * gain)) * 150 // 255)
+    return ImageChops.screen(wide, tight)
 
 
+ease = lambda x: 1 - (1 - min(1, max(0, x))) ** 3
 _cache = [None, None]
+
+
 def overlay(phrases, t):
-    """(alpha, RGB) of the text band at time t, or None"""
-    for p in phrases:
-        if p["words"][0]["t"] <= t < p["end"]:
-            break
-    else:
+    """(box, blended-in planes) at time t, or None"""
+    p = next((p for p in phrases if p["t0"] <= t < p["t1"]), None)
+    if not p:
         return None
-    out = min(1, (p["end"] - t) / OUT)
-    ks = [min(1, (t - w["t"]) / IN) for w in p["words"]]
-    key = (id(p), out, tuple(max(0, k) for k in ks))
-    if _cache[0] == key:
-        return _cache[1]
-    band = Image.new("RGBA", (W, Y1 - Y0), (0, 0, 0, 0))
-    for layer in (0, 1):                 # all shadows below all letters
-        for w, k in zip(p["words"], ks):
-            if k <= 0:
-                continue
-            e = 1 - (1 - k) ** 3
-            im = w["img"][0 if k >= 1 else min(3, int((1 - e) * 4))][layer]
-            band.alpha_composite(fade(im, e * out), (w["x"], w["y"] + round((1 - e) * 22)))
-    _cache[:] = [key, to_yuv(band)]
+    out = min(1, (p["t1"] - t) / OUT)
+    k = {False: ease((t - p["t0"]) / IN), True: ease((t - p["key"]) / KEY_IN)}
+    state = (id(p), out, k[False], k[True])
+    if _cache[0] != state:
+        size = p["masks"][False][0].size
+        band = Image.new("RGBA", size, (0, 0, 0, 0))
+        for layer in (1, 0):                 # shadows first, letters on top
+            for key in (False, True):
+                if k[key] <= 0:
+                    continue
+                m = p["masks"][key][layer]
+                if key and k[key] < 1:       # handwriting comes into focus, as in the reference
+                    m = m.filter(ImageFilter.GaussianBlur(14 * (1 - k[key])))
+                im = Image.new("RGBA", size, ((8, 12, 24) if layer else GOLD if key else WHITE) + (0,))
+                im.putalpha(m.point(lambda v: int(v * k[key] * out)))
+                band.alpha_composite(im)
+        _cache[:] = [state, (p["box"], to_yuv(band))]
     return _cache[1]
 
 
@@ -94,21 +97,21 @@ def to_yuv(band):
     a = np.asarray(band, np.float32)
     al, (r, g, b) = a[..., 3] / 255, np.moveaxis(a[..., :3], 2, 0)
     y = .2126 * r + .7152 * g + .0722 * b                          # BT.709 full range
-    half = lambda v: v.reshape(v.shape[0] // 2, 2, W // 2, 2).mean((1, 3))
-    ah = half(al)
-    cu = half(al * ((b - y) / 1.8556 + 128)); cv = half(al * ((r - y) / 1.5748 + 128))
-    return al, al * y, ah, cu, cv
+    half = lambda v: v.reshape(v.shape[0] // 2, 2, v.shape[1] // 2, 2).mean((1, 3))
+    return al, al * y, half(al), half(al * ((b - y) / 1.8556 + 128)), half(al * ((r - y) / 1.5748 + 128))
 
 
 def blend(buf, ov):
-    al, y, ah, cu, cv = ov
+    (x0, y0, x1, y1), (al, y, ah, cu, cv) = ov
     fr = np.frombuffer(buf, np.uint8).copy()
     n, c = W * H, W * H // 4
+
     def mix(plane, a, premul):
         plane[...] = np.clip(plane * (1 - a) + premul + .5, 0, 255).astype(np.uint8)
-    mix(fr[:n].reshape(H, W)[Y0:Y1], al, y)
-    mix(fr[n:n + c].reshape(H // 2, W // 2)[Y0 // 2:Y1 // 2], ah, cu)
-    mix(fr[n + c:].reshape(H // 2, W // 2)[Y0 // 2:Y1 // 2], ah, cv)
+    mix(fr[:n].reshape(H, W)[y0:y1, x0:x1], al, y)
+    half = np.s_[y0 // 2:y1 // 2, x0 // 2:x1 // 2]
+    mix(fr[n:n + c].reshape(H // 2, W // 2)[half], ah, cu)
+    mix(fr[n + c:].reshape(H // 2, W // 2)[half], ah, cv)
     return fr.tobytes()
 
 
