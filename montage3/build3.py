@@ -22,6 +22,8 @@ FONTS = os.path.join(HERE, "..", "montage", "fonts")
 W, H, FPS, SR = 1920, 1080, 30, 48000
 AW, AH = 2688, 1512                                             # talking-head proxy, headroom for zooms
 END = 2.4
+VOICE_LUFS = -13.0                                              # loud, clear speech
+HALL = 0.0                                                      # live hall sound under cutaways (0.10 = quiet, 0 = off)
 GOLD, WHITE = (244, 196, 112), (255, 255, 255)
 TX, TCY, TMAX = 96, 520, 720                                    # text column
 E = json.load(open(os.path.join(HERE, "edl.json"), encoding="utf-8"))
@@ -288,12 +290,23 @@ def load(path, offset, dur):
     return np.frombuffer(r.stdout, np.float32).reshape(-1, 2).astype(np.float64)
 
 
+def denoise(x):
+    """RNNoise with 5% of the original kept, so pauses do not drop into dead silence"""
+    from pyrnnoise import RNNoise
+    g = 0.7 / (np.abs(x).max() + 1e-9)
+    pcm = (x * g * 32767).astype(np.int16)
+    y = np.concatenate([np.asarray(f).reshape(-1) for _, f in RNNoise(sample_rate=SR).denoise_chunk(pcm[None, :], partial=True)])
+    y = np.roll(y.astype(np.float32) / 32767, -960)[:len(x)]        # the model answers 20 ms late
+    return 0.95 * np.pad(y, (0, len(x) - len(y))) + 0.05 * x * g
+
+
 def voice_track(work):
     """voice pieces, cleaned and levelled as one track"""
     raw = {}
     for v in "AM":
         r = subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(work, v + ".wav"), "-f", "f32le", "-"], stdout=subprocess.PIPE, check=True)
-        raw[v] = np.frombuffer(r.stdout, np.float32)
+        raw[v] = denoise(np.frombuffer(r.stdout, np.float32))
+        raw[v] /= np.percentile(np.abs(raw[v]), 99) * 3          # same level for both videos
     x, f = np.zeros(int(DUR * SR), np.float32), int(0.02 * SR)
     for (v, a, b), o in zip(KEEP, OUT0):
         L = int(round((b - a) * FPS) / FPS * SR)
@@ -301,9 +314,13 @@ def voice_track(work):
         s[:f] *= np.linspace(0, 1, f); s[-f:] *= np.linspace(1, 0, f)
         i = int(round(o * SR)); x[i:i + len(s)] += s
     p = os.path.join(work, "voice.f32"); x.tofile(p)
-    r = subprocess.run(["ffmpeg", "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", p, "-af",
-                        "acompressor=threshold=-22dB:ratio=3:attack=6:release=140:makeup=2,equalizer=f=3200:t=q:w=1.2:g=2,"
-                        f"loudnorm=I=-16:TP=-2:LRA=7,aresample={SR}", "-f", "f32le", "-"], stdout=subprocess.PIPE, check=True)
+    base = ["ffmpeg", "-hide_banner", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", p, "-af"]
+    af = "equalizer=f=3200:t=q:w=1.2:g=2.5,acompressor=threshold=-20dB:ratio=2.5:attack=5:release=150"
+    log = subprocess.run(base + [af + ",ebur128", "-f", "null", "-"], stderr=subprocess.PIPE, check=True, text=True).stderr
+    lufs = float(log[log.rindex("I:") + 2:].split()[0])
+    gain = VOICE_LUFS - lufs                                    # one fixed gain: pauses are not pumped up
+    r = subprocess.run(base + [f"{af},volume={gain:.2f}dB,alimiter=limit=0.84:attack=3:release=60:level=0:latency=1",
+                               "-f", "f32le", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
     y = np.frombuffer(r.stdout, np.float32)[:len(x)].astype(np.float64)
     return np.pad(y, (0, len(x) - len(y)))
 
@@ -320,10 +337,10 @@ def mix(work, a, path):
     put(whoosh(), DROP - 0.45, 0.35); put(boom(), DROP - 0.02, 0.45)
     r = subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(work, "B.wav"), "-f", "f32le", "-"], stdout=subprocess.PIPE, check=True)
     amb = np.frombuffer(r.stdout, np.float32)
-    for s, e, bs, _ in BROLL:                                   # live hall sound, very quiet
+    for s, e, bs, _ in BROLL:                                   # live hall sound
         c = amb[int(bs * SR):int((bs + e - s) * SR)].astype(np.float64).copy()
         k = min(len(c) // 2, int(0.12 * SR)); c[:k] *= np.linspace(0, 1, k); c[-k:] *= np.linspace(1, 0, k)
-        put(c, s, 0.10)
+        put(c, s, HALL)
     out = np.stack([v, v], 1) + fx[:n, None]
     if not a.no_music:
         if a.music1 or a.music2:
@@ -349,7 +366,6 @@ def mix(work, a, path):
 
 HLG = ("zscale=tin=arib-std-b67:min=bt2020nc:pin=bt2020:t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,"
        "tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
-CLEAN = "highpass=f=85,afftdn=nr=14:nf=-48:tn=1"
 
 
 def proxies(srcs, work):
@@ -362,7 +378,7 @@ def proxies(srcs, work):
                                         "-preset", "ultrafast", "-g", "15", "-colorspace", "bt709", mk]))
         if not os.path.exists(wv):
             ps.append(subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-i", src, "-vn", "-ac", "1", "-ar", str(SR)]
-                                       + ([] if v == "B" else ["-af", CLEAN]) + ["-c:a", "pcm_f32le", wv]))
+                                       + ([] if v == "B" else ["-af", "highpass=f=85"]) + ["-c:a", "pcm_f32le", wv]))
     if any([p.wait() for p in ps]):
         sys.exit("proxy failed")
 
