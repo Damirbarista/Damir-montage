@@ -12,3 +12,8 @@
 - `montage2/edl.json` — какие куски речи оставлены + текст субтитров (правится здесь)
 - `montage2/build2.py` — сборка: `python3 montage2/build2.py A.mov B.mp4 WORKDIR out.mp4`
   (в WORKDIR должен лежать `A_chunks.json` из `montage2/`)
+
+## Субтитры 3 (горы)
+- `output/Damir_subtitles_3.mp4` — 2560x1440, 60 fps, 24 с; только субтитры, без монтажа и цветокоррекции
+- `montage3/subs.json` — текст и тайминги слов (правится здесь)
+- `montage3/build3.py` — сборка: `python3 montage3/build3.py SRC.mp4 out.mp4`
