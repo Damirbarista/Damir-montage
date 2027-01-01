@@ -12,3 +12,8 @@
 - `montage2/edl.json` — какие куски речи оставлены + текст субтитров (правится здесь)
 - `montage2/build2.py` — сборка: `python3 montage2/build2.py A.mov B.mp4 WORKDIR out.mp4`
   (в WORKDIR должен лежать `A_chunks.json` из `montage2/`)
+
+## Монтаж 3 (рилс «Бариста, к вам обращение»)
+- `output/Damir_montage_3_Obshchepit.mp4` — 1080x1920, 30 fps, 19,8 с, один дубль, без музыки
+- `montage3/subs.json` — текст, тайминги и место субтитров (правится здесь)
+- `montage3/grade.py` — цветокор; `montage3/build3.py` — сборка: `python3 montage3/build3.py SRC.mov WORKDIR out.mp4`
