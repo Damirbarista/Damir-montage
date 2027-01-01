@@ -12,3 +12,9 @@
 - `montage2/edl.json` — какие куски речи оставлены + текст субтитров (правится здесь)
 - `montage2/build2.py` — сборка: `python3 montage2/build2.py A.mov B.mp4 WORKDIR out.mp4`
   (в WORKDIR должен лежать `A_chunks.json` из `montage2/`)
+
+## Монтаж 3 (Пуровер, «первый кофе 2027»)
+- `output/Damir_montage_3_PourOver.mp4` — 1080x1920, 30 fps, 27 с; `..._clean.mp4` — без надписей
+- `montage3/build3.py` — склейки (EDL), тексты, звук; `montage3/grade.py` — цветокоррекция
+- сборка: `python3 montage3/build3.py ПАПКА_С_КЛИПАМИ WORKDIR out.mp4` (в конце `99` — пересобрать только тексты и звук)
+  (нужны: ffmpeg, numpy, opencv-python-headless, pillow; шрифт — Playfair Display, OFL; музыка — ElevenLabs Music)
